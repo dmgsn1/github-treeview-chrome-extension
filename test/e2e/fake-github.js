@@ -105,14 +105,13 @@ const PRS = {
 
 function search(q) {
   if (q.includes("hold:operator") && q.includes("org:other-org")) {
-    const held = (n, title, heldLine, safe) => ({
+    const held = (n, title, heldLine) => ({
       number: n, title, url: `https://github.com/other-org/tools/pull/${n}`, isDraft: false,
       repository: { nameWithOwner: "other-org/tools" }, autoMergeRequest: { enabledAt: "2026-10-01T00:00:00Z" },
-      commits: { nodes: [{ commit: { committedDate: "2026-09-30T00:00:00Z" } }] },
       closingIssuesReferences: { nodes: [] },
-      comments: { nodes: [{ body: `**Held:** ${heldLine}\n**Safe to lift:** ${safe}`, createdAt: "2026-10-01T00:00:00Z" }] },
+      comments: { nodes: [{ body: `**Held:** ${heldLine}`, createdAt: "2026-10-01T00:00:00Z" }] },
     });
-    return [held(31, "Rename the config loader", "waiting on the copy review", "now"), held(32, "Rework in progress", "not yet — x9 is reworking", "not yet — x9 is reworking")];
+    return [held(31, "Rename the config loader", "waiting on the copy review"), held(32, "Rework in progress", "check the migration plan first")];
   }
   // Six blocked:operator issues — one more than the panel shows — #7 the most recent.
   if (q.includes('label:"blocked:operator"') && q.includes("org:acme")) {

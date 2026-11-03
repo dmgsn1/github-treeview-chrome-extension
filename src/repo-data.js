@@ -19,6 +19,9 @@ export function issueShare(issue) {
 
 export const SIZES = ["S", "M", "L", "XL"];
 
+// Either hold turns require-label red; neither is a failure of the PR itself.
+const HOLD_LABELS = ["hold:operator", "hold:rework"];
+
 // CheckRun conclusions that count as red; NEUTRAL and SKIPPED do not.
 const RED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 const ROLLUP = { SUCCESS: "ready", PENDING: "checking", EXPECTED: "checking", FAILURE: "failed", ERROR: "failed" };
@@ -27,13 +30,13 @@ const ROLLUP = { SUCCESS: "ready", PENDING: "checking", EXPECTED: "checking", FA
  * A PR's share of the Pull requests count: "ready" (green, no checks, or in the
  * merge queue), "checking" (anything still running), "failed" (anything red), or
  * "unknown" when the token may not read checks.
- * A held PR's require-label is red because of the hold, which is not a failure
- * of the PR, so it is left out for held PRs.
+ * A held PR's require-label is red because of the hold (hold:operator or
+ * hold:rework), which is not a failure of the PR, so it is left out for held PRs.
  */
 export function prShare(pr) {
   if (pr.queued) return "ready";
   if (pr.checksUnknown) return "unknown";
-  const held = labelsOf(pr).includes("hold:operator");
+  const held = labelsOf(pr).some((l) => HOLD_LABELS.includes(l));
   if (!pr.contexts) return ROLLUP[pr.rollup] ?? "ready";
   const counted = pr.contexts.filter((c) => !(held && c.name === "require-label"));
   if (counted.some((c) => c.state === "failed")) return "failed";
@@ -144,21 +147,13 @@ export function moveRepo(order, repo, before) {
 }
 
 /**
- * What the lift dialog shows for a held PR, and whether it starts ticked.
- * A light version of a full lift check (head, checks, conflicts): `Safe to lift: not yet…` can't be ticked (a rework hold among them);
- * `now` starts ticked unless the head moved after the hold comment; anything
- * else is left for the operator to tick after reading the reason.
+ * What the lift dialog shows for a held PR. hold:operator is the operator's
+ * alone and always safe to lift (a session reworking a PR holds it with
+ * hold:rework instead), so every one starts ticked; the note only says what
+ * lifting will do.
  */
 export function liftAdvice(h) {
-  const safe = (h.safe || "").trim();
-  if (/^not yet/i.test(safe)) return { tick: false, locked: true, note: `Safe to lift: ${safe}` };
-  const notes = [];
-  if (h.pushedAfterHold) notes.push("pushed since the hold comment");
-  if (h.pushedAfterHold == null) notes.push("could not check for pushes since the hold comment (the token needs Contents → Read-only)");
-  if (h.armed === false) notes.push("auto-merge not armed: lifting merges nothing");
-  if (!safe) notes.push("no Safe to lift line");
-  else if (!/^now\b/i.test(safe)) notes.push(`Safe to lift: ${safe}`);
-  return { tick: /^now\b/i.test(safe) && h.pushedAfterHold === false, locked: false, note: notes.join(" · ") };
+  return { tick: true, note: h.armed === false ? "auto-merge not armed: lifting merges nothing" : "" };
 }
 
 /**

@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdComment, needsLine } from "../src/blocked.js";
+import { holdReason, needsLine } from "../src/blocked.js";
 
 const comment = (body, day) => ({ body, createdAt: `2026-10-${day}T00:00:00Z` });
 
-test("hold comment: the latest **Held:** wins, with its Safe to lift line", () => {
-  assert.deepEqual(holdComment([
-    comment("**Held:** waiting on the schema decision\n**Safe to lift:** yes", "02"),
-    comment("**Held:** not yet — abc is reworking\n**Safe to lift:** not yet — abc is reworking", "05"),
+test("hold reason: the latest **Held:** line wins", () => {
+  assert.equal(holdReason([
+    comment("**Held:** waiting on the schema decision", "02"),
+    comment("Context\n**Held:** check the copy before it ships", "05"),
     comment("ordinary comment", "06"),
-  ]), { held: "not yet — abc is reworking", safe: "not yet — abc is reworking", at: "2026-10-05T00:00:00Z" });
-  assert.equal(holdComment([comment("no hold here", "01")]), null);
+  ]), "check the copy before it ships");
+  assert.equal(holdReason([comment("no hold here", "01")]), null);
 });
 
 test("needs: the latest comment with a **Needs:** line; text on the line, or the next line when it stands alone", () => {

@@ -426,7 +426,7 @@ async function openLift() {
   const f = $("lift");
   const boxes = held.map((h) => {
     const a = liftAdvice(h);
-    return { h, a, box: el("input", { type: "checkbox", checked: a.tick, disabled: a.locked, "data-key": h.key }) };
+    return { h, a, box: el("input", { type: "checkbox", checked: a.tick, "data-key": h.key }) };
   });
   const go = el("button", { type: "submit", class: "go" });
   const count = () => {
@@ -435,8 +435,8 @@ async function openLift() {
     go.disabled = n === 0;
   };
   f.replaceChildren(
-    el("p", {}, "Removing hold:operator lets an armed PR merge once its checks are green. Ticked: the ones whose hold comment says Safe to lift: now. Read the rest before ticking."),
-    ...boxes.map(({ h, a, box }) => el("label", { class: a.locked ? "locked" : null }, box,
+    el("p", {}, "Removing hold:operator lets an armed PR merge once its checks are green. Untick any you want to keep holding."),
+    ...boxes.map(({ h, a, box }) => el("label", {}, box,
       el("span", { class: "what" },
         el("b", {}, `${h.repo}#${h.number} ${h.title}`),
         el("span", { class: "why" }, `Held: ${h.reason ?? "no Held comment"}`),

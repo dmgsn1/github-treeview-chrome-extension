@@ -1,7 +1,7 @@
 // GitHub reads. Everything takes a `fetch`-compatible function so tests can run
 // it against canned responses; nothing here writes to GitHub.
 
-import { holdComment, needsLine } from "./blocked.js";
+import { holdReason, needsLine } from "./blocked.js";
 import { contextState } from "./repo-data.js";
 
 const API = "https://api.github.com";
@@ -176,23 +176,19 @@ async function search(api, query, fields, pageSize = 100) {
 }
 
 const HELD_FIELDS = `... on PullRequest { number title url isDraft updatedAt repository { nameWithOwner }
-  autoMergeRequest { enabledAt } commits(last: 1) { nodes { commit { committedDate } } }
+  autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 10) { nodes { number title url state repository { nameWithOwner } } }
   comments(last: 30) { nodes { body createdAt } } }`;
 
-/** Open PRs labelled hold:operator, with the hold comment, and the open issues they close. */
+/** Open PRs labelled hold:operator, with the hold's reason, and the open issues they close. */
 export async function fetchHeld(api, qualifiers) {
   const out = [];
   for (const who of qualifiers) {
     for (const n of await search(api, `is:open is:pr label:"${HELD_LABEL}" ${who}`, HELD_FIELDS)) {
-      const hold = holdComment(n.comments?.nodes);
-      const head = n.commits?.nodes?.[0]?.commit?.committedDate ?? null;
       out.push({
         key: `${n.repository.nameWithOwner.toLowerCase()}#${n.number}`,
         repo: n.repository.nameWithOwner, number: n.number, title: n.title, url: n.url, draft: !!n.isDraft,
-        updatedAt: n.updatedAt ?? null, reason: hold?.held ?? null, safe: hold?.safe ?? null,
-        // Unknown (null) when the head commit was withheld: never read as "no push".
-        pushedAfterHold: head ? !!(hold?.at && head > hold.at) : null,
+        updatedAt: n.updatedAt ?? null, reason: holdReason(n.comments?.nodes),
         armed: !!n.autoMergeRequest,
         closes: (n.closingIssuesReferences?.nodes || [])
           .filter((c) => c.state === "OPEN")

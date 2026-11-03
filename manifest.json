@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GitHub Tree",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A side-panel tree of the GitHub issues, PRs and runs you have open, with new GitHub tabs gathered into one window.",
   "minimum_chrome_version": "116",
   "permissions": [

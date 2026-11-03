@@ -25,9 +25,10 @@ test("PR shares: queued and green are ready; a running check is checking; a red 
     pr(7, { contexts: [ctx("check", "passed"), ctx("require-label", "failed")] }),
     pr(8, { contexts: null, rollup: "PENDING" }),
     { ...pr(9, { contexts: null }), checksUnknown: true },
+    pr(10, { labels: ["hold:rework"], contexts: [ctx("check", "passed"), ctx("require-label", "failed")] }),
   ];
-  assert.deepEqual(prs.map(prShare), ["ready", "ready", "ready", "checking", "failed", "ready", "failed", "checking", "unknown"]);
-  assert.equal(prSummary(prs), "9 = 4 ready/queued + 2 checking + 2 failed + 1 unknown");
+  assert.deepEqual(prs.map(prShare), ["ready", "ready", "ready", "checking", "failed", "ready", "failed", "checking", "unknown", "ready"]);
+  assert.equal(prSummary(prs), "10 = 5 ready/queued + 2 checking + 2 failed + 1 unknown");
   assert.equal(prSummary(prs.slice(0, 8)), "8 = 4 ready/queued + 2 checking + 2 failed"); // no "unknown" when there is none
 });
 
@@ -55,20 +56,13 @@ test("move: before another repo, or to the end", () => {
   assert.deepEqual(moveRepo(["a", "b", "c"], "a", "c"), ["b", "a", "c"]);
 });
 
-// Planted violations: a rework hold tickable, or a "now" ticked after a later push.
-test("lift advice: now is ticked; not yet is locked; anything else, or a push since, waits for the operator's tick", () => {
-  assert.deepEqual(liftAdvice({ safe: "now", armed: true, pushedAfterHold: false }), { tick: true, locked: false, note: "" });
-  // A push that could not be checked is not "no push".
-  const unchecked = liftAdvice({ safe: "now", armed: true, pushedAfterHold: null });
-  assert.equal(unchecked.tick, false);
-  assert.match(unchecked.note, /Contents/);
-  assert.deepEqual(liftAdvice({ safe: "not yet — x9 is reworking", armed: true }), { tick: false, locked: true, note: "Safe to lift: not yet — x9 is reworking" });
-  assert.equal(liftAdvice({ safe: "now", pushedAfterHold: true, armed: true }).tick, false);
-  assert.equal(liftAdvice({ safe: "after #5 merges", armed: true, pushedAfterHold: false }).tick, false);
-  assert.match(liftAdvice({ safe: null, armed: false }).note, /no Safe to lift line/);
-  assert.match(liftAdvice({ safe: "now", armed: false, pushedAfterHold: false }).note, /not armed/);
+// Planted violation: a hold:operator left unticked or locked by some reading of
+// its comment. The operator's hold is always safe to lift.
+test("lift advice: every held PR starts ticked; the only note is that lifting an unarmed PR merges nothing", () => {
+  assert.deepEqual(liftAdvice({ armed: true }), { tick: true, note: "" });
+  assert.deepEqual(liftAdvice({ armed: true, safe: "not yet — x9 is reworking" }), { tick: true, note: "" });
+  assert.deepEqual(liftAdvice({ armed: false }), { tick: true, note: "auto-merge not armed: lifting merges nothing" });
 });
-
 test("repo label: the owner can be hidden, except where two owners share a name", () => {
   const all = ["acme/gadgets", "acme/widgets", "fork/gadgets", "acme/tools"];
   assert.equal(repoLabel("acme/tools", all, true), "acme/tools");

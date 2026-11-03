@@ -21,11 +21,9 @@ A Chrome side panel that keeps the GitHub work you have in flight in one place:
   themselves.
 - **Actions**: the workflow runs and workflows you have visited.
 - **Held for you:** open PRs labelled `hold:operator`, each with the reason from its
-  latest `**Held:**` comment. **Lift holds…** lists them with checkboxes: holds
-  whose comment says `Safe to lift: now` start ticked; `not yet` (someone is
-  reworking the PR) can't be ticked; anything pushed after its hold comment is
-  flagged and left unticked. Lifting removes the `hold:operator` label, and it is
-  the extension's only write to GitHub.
+  latest `**Held:**` comment. **Lift holds…** lists them all ticked; untick any
+  you want to keep. Lifting removes the `hold:operator` label, and it is the
+  extension's only write to GitHub.
 - **Blocked on you:** open issues labelled `blocked:operator`, each with what it
   needs from you ([Conventions](#conventions)).
 - **One window for GitHub:** a GitHub link that opens in some other window (a link
@@ -87,7 +85,7 @@ browse. The two lists refresh every 5 minutes and when you press ↻.
    the extension is reloaded. If you forget, the panel says so and offers
    **Reload the extension**.
 
-The settings form shows which build the panel is running ("Build 0.6.0").
+The settings form shows which build the panel is running ("Build 0.6.1").
 Restarting Chrome does not update an unpacked extension; only the two steps above
 do.
 
@@ -118,15 +116,16 @@ lift a hold.
 
 | On | Label or marker | Meaning |
 |---|---|---|
-| PR | `hold:operator` | Wait for the operator before merging. Removing the label is the operator's go-ahead. |
-| PR comment | `**Held:** <why>` and `**Safe to lift:** now \| after #N merges \| not yet — <who> is reworking` | Why the PR is held and when lifting is safe. The latest comment with a `**Held:**` line counts. |
+| PR | `hold:operator` | Wait for the operator before merging. It is the operator's alone and always safe to lift: removing it is the go-ahead. |
+| PR | `hold:rework` | A session holds its own PR while it reworks it. The panel does not list these. |
+| PR comment | `**Held:** <why>` | Why the PR is held. The latest comment with a `**Held:**` line counts. |
 | Issue | `blocked:operator` | The work waits on an act only the operator can do: a probe on a device, a credential, a purchase. |
 | Issue comment | `**Needs:** <what to do>` | What the operator is asked to do. The latest one counts. |
 | Issue | `batch:<name>` | Claimed: the issue belongs to a batch of work. |
 | Issue | `parked` | Deliberately not now. |
 | Issue | `size:S`, `size:M`, `size:L`, `size:XL` | Size estimate. |
 | PR | `needs-review` | Waiting for the operator's review. |
-| PR check | `require-label` | A check that stays red while the PR carries `hold:operator`, so the merge waits. The panel does not count it as a failure on a held PR. |
+| PR check | `require-label` | A check that stays red while the PR carries a hold label, so the merge waits. The panel does not count it as a failure on a held PR. |
 
 **Blocked on you** lists the open issues labelled `blocked:operator`, each with its
 latest `**Needs:**` line; an issue leaves the list when the label comes off. Both

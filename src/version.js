@@ -3,7 +3,7 @@
 // extension's service worker until the extension is reloaded, so after an
 // update the two can disagree. The panel compares this with what the worker
 // reports and offers a reload. Keep it equal to manifest.json's "version".
-export const BUILD = "0.6.0";
+export const BUILD = "0.6.1";
 
 /**
  * What is wrong with the service worker, from its answer to a ping:

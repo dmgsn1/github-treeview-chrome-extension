@@ -74,11 +74,12 @@ try {
 
   await step("a GitHub link opened in another window moves to the main window, into its repo group", async () => {
     await inSw(({ windowId, url }) => chrome.tabs.create({ windowId, url }), { windowId: otherId, url: PR });
-    const [tab] = await until("the PR tab in the main window", async () => {
+    // The extension moves, groups, then activates: wait for the last of the three,
+    // not just the first two (reading in between once failed this step at random).
+    const [tab] = await until("the PR tab moved, grouped and active in the main window", async () => {
       const ts = await tabsAt(PR);
-      return ts.length === 1 && ts[0].windowId === mainId && ts[0].groupId > -1 ? ts : null;
+      return ts.length === 1 && ts[0].windowId === mainId && ts[0].groupId > -1 && ts[0].active ? ts : null;
     });
-    assert.equal(tab.active, true);
     const group = await inSw((id) => chrome.tabGroups.get(id), tab.groupId);
     assert.equal(group.title, "widgets");
   });
@@ -270,16 +271,19 @@ try {
     await until("PR 12 gone from open", async () => (await item.count()) === 0);
   });
 
-  await step("Lift holds: 'now' is ticked, 'not yet' is locked, and only the ticked hold is removed", async () => {
+  await step("Lift holds: every hold starts ticked (the operator's hold is always safe to lift); unticked ones stay", async () => {
     if (shots) await panel.screenshot({ path: join(shots, "panel.png"), fullPage: true });
     await panel.locator("#lift-open").click();
     const box = (n) => panel.locator(`#lift input[data-key="other-org/tools#${n}"]`);
     assert.equal(await box(31).isChecked(), true);
-    assert.equal(await box(32).isChecked(), false);
-    assert.equal(await box(32).isDisabled(), true);
-    await panel.locator("#lift").getByText("Safe to lift: not yet — x9 is reworking").waitFor();
+    assert.equal(await box(32).isChecked(), true);
+    assert.equal(await box(32).isDisabled(), false);
+    await panel.locator("#lift").getByText("Held: check the migration plan first").waitFor();
+    assert.equal(await panel.locator("#lift").getByText(/Safe to lift/).count(), 0);
+    await panel.locator("#lift button.go").getByText("Lift 2 holds").waitFor();
+    await box(32).uncheck();
     if (shots) await panel.screenshot({ path: join(shots, "lift.png"), fullPage: true });
-    await panel.locator("#lift button.go").click();
+    await panel.locator("#lift button.go").getByText("Lift 1 hold").click();
     await panel.locator("#lift").getByText("✓ other-org/tools#31: lifted").waitFor();
     assert.deepEqual(lifted, ["other-org/tools#31 hold:operator"]);
   });

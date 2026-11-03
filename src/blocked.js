@@ -1,23 +1,14 @@
 // The two comment markers the panel reads (README, "Conventions"): a held PR's
-// **Held:** / **Safe to lift:** comment, and a blocked:operator issue's
-// **Needs:** comment.
+// **Held:** comment, and a blocked:operator issue's **Needs:** comment.
 
 const ordered = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
 const latestFirst = (comments) => [...(comments || [])].sort((a, b) => ordered(a.createdAt || "", b.createdAt || "")).reverse();
 
-/**
- * The hold comment that counts: the latest comment with a `**Held:**` line,
- * with its `**Safe to lift:**` line and when it was written.
- * @returns { held, safe, at } or null
- */
-export function holdComment(comments) {
+/** Why a PR is held: the text of the latest comment's `**Held:**` line, or null. */
+export function holdReason(comments) {
   for (const c of latestFirst(comments)) {
-    const body = String(c.body || "");
-    const m = body.match(/\*\*Held:\*\*\s*(.+)/);
-    if (m) {
-      const safe = body.match(/\*\*Safe to lift:\*\*\s*(.+)/);
-      return { held: m[1].trim(), safe: safe ? safe[1].trim() : null, at: c.createdAt || null };
-    }
+    const m = String(c.body || "").match(/\*\*Held:\*\*\s*(.+)/);
+    if (m) return m[1].trim();
   }
   return null;
 }

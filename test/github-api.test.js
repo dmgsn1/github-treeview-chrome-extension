@@ -134,7 +134,7 @@ test("held: reasons, closed references dropped, most recent first", async () => 
   const held = await fetchHeld(api, ["user:me"]);
   assert.deepEqual(held.map((h) => h.number), [21, 20]);
   assert.deepEqual(held[1], { key: "o/r#20", repo: "o/r", number: 20, title: "PR 20", url: "pr20", draft: false, updatedAt: "2026-10-01T00:00:00Z",
-    reason: "check the copy", safe: null, pushedAfterHold: null, armed: false, closes: [{ repo: "o/r", number: 7, title: "Seven", url: "u7" }] });
+    reason: "check the copy", armed: false, closes: [{ repo: "o/r", number: 7, title: "Seven", url: "u7" }] });
 });
 
 /** A GitHub where each way of listing repositories can be set to answer, come back empty, or fail. */
@@ -200,17 +200,18 @@ test("a rejected token says so in words", async () => {
   await assert.rejects(api.gql("query { viewer { login } }"), /rejected the token \(401\)/);
 });
 
-test("held: Safe-to-lift line, armed state, and a push after the hold comment are read", async () => {
-  const fetch = fakeFetch([[gqlHas("search("), () => ({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
-    number: 3, title: "T", url: "u", isDraft: false, repository: { nameWithOwner: "o/r" }, closingIssuesReferences: { nodes: [] },
-    autoMergeRequest: { enabledAt: "2026-10-01T00:00:00Z" },
-    commits: { nodes: [{ commit: { committedDate: "2026-10-03T00:00:00Z" } }] },
-    comments: { nodes: [{ body: "**Held:** copy check\n**Safe to lift:** now", createdAt: "2026-10-02T00:00:00Z" }] },
-  }] } } })]]);
+test("held: the Held reason and the armed state are read; nothing reads a Safe to lift line or the head commit", async () => {
+  const fetch = fakeFetch([[gqlHas("search("), (_u, body) => {
+    assert.doesNotMatch(body.query, /commits\(/); // the head commit was only read for the old safety check
+    return { data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
+      number: 3, title: "T", url: "u", isDraft: false, repository: { nameWithOwner: "o/r" }, closingIssuesReferences: { nodes: [] },
+      autoMergeRequest: { enabledAt: "2026-10-01T00:00:00Z" },
+      comments: { nodes: [{ body: "**Held:** copy check\n**Safe to lift:** not yet", createdAt: "2026-10-02T00:00:00Z" }] },
+    }] } } };
+  }]]);
   const [h] = await fetchHeld(client(fetch, "t"), ["user:me"]);
-  assert.deepEqual([h.reason, h.safe, h.armed, h.pushedAfterHold], ["copy check", "now", true, true]);
+  assert.deepEqual([h.reason, h.armed, "safe" in h, "pushedAfterHold" in h], ["copy check", true, false, false]);
 });
-
 test("lift: removes exactly hold:operator via the issues labels endpoint; a missing label is not an error", async () => {
   const calls = [];
   const fetch = fakeFetch([[(u) => u.includes("/labels/"), (u) => { calls.push(u); return u.includes("/9/") ? { http: 404, json: {} } : []; }]]);
