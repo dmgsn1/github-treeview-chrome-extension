@@ -200,17 +200,17 @@ test("a rejected token says so in words", async () => {
   await assert.rejects(api.gql("query { viewer { login } }"), /rejected the token \(401\)/);
 });
 
-test("held: the Held reason and the armed state are read; nothing reads a Safe to lift line or the head commit", async () => {
+test("held: the Held reason and the armed state are read; nothing reads the head commit", async () => {
   const fetch = fakeFetch([[gqlHas("search("), (_u, body) => {
     assert.doesNotMatch(body.query, /commits\(/); // the head commit was only read for the old safety check
     return { data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
       number: 3, title: "T", url: "u", isDraft: false, repository: { nameWithOwner: "o/r" }, closingIssuesReferences: { nodes: [] },
       autoMergeRequest: { enabledAt: "2026-10-01T00:00:00Z" },
-      comments: { nodes: [{ body: "**Held:** copy check\n**Safe to lift:** not yet", createdAt: "2026-10-02T00:00:00Z" }] },
+      comments: { nodes: [{ body: "**Held:** copy check", createdAt: "2026-10-02T00:00:00Z" }] },
     }] } } };
   }]]);
   const [h] = await fetchHeld(client(fetch, "t"), ["user:me"]);
-  assert.deepEqual([h.reason, h.armed, "safe" in h, "pushedAfterHold" in h], ["copy check", true, false, false]);
+  assert.deepEqual([h.reason, h.armed, "pushedAfterHold" in h], ["copy check", true, false]);
 });
 test("lift: removes exactly hold:operator via the issues labels endpoint; a missing label is not an error", async () => {
   const calls = [];
