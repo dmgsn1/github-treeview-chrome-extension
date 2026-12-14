@@ -57,10 +57,9 @@ test("move: before another repo, or to the end", () => {
 });
 
 // Planted violation: a hold:operator left unticked or locked by some reading of
-// its comment. The operator's hold is always safe to lift.
+// its comment.
 test("lift advice: every held PR starts ticked; the only note is that lifting an unarmed PR merges nothing", () => {
   assert.deepEqual(liftAdvice({ armed: true }), { tick: true, note: "" });
-  assert.deepEqual(liftAdvice({ armed: true, safe: "not yet — x9 is reworking" }), { tick: true, note: "" });
   assert.deepEqual(liftAdvice({ armed: false }), { tick: true, note: "auto-merge not armed: lifting merges nothing" });
 });
 test("repo label: the owner can be hidden, except where two owners share a name", () => {

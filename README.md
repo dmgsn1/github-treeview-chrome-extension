@@ -116,7 +116,7 @@ lift a hold.
 
 | On | Label or marker | Meaning |
 |---|---|---|
-| PR | `hold:operator` | Wait for the operator before merging. It is the operator's alone and always safe to lift: removing it is the go-ahead. |
+| PR | `hold:operator` | Wait for the operator before merging. It is the operator's alone: removing it is the go-ahead. |
 | PR | `hold:rework` | A session holds its own PR while it reworks it. The panel does not list these. |
 | PR comment | `**Held:** <why>` | Why the PR is held. The latest comment with a `**Held:**` line counts. |
 | Issue | `blocked:operator` | The work waits on an act only the operator can do: a probe on a device, a credential, a purchase. |

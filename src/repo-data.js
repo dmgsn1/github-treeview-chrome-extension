@@ -148,9 +148,8 @@ export function moveRepo(order, repo, before) {
 
 /**
  * What the lift dialog shows for a held PR. hold:operator is the operator's
- * alone and always safe to lift (a session reworking a PR holds it with
- * hold:rework instead), so every one starts ticked; the note only says what
- * lifting will do.
+ * alone (a session reworking a PR holds it with hold:rework instead), so every
+ * one starts ticked; the note only says what lifting will do.
  */
 export function liftAdvice(h) {
   return { tick: true, note: h.armed === false ? "auto-merge not armed: lifting merges nothing" : "" };

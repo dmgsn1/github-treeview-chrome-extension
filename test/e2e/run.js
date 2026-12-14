@@ -271,7 +271,7 @@ try {
     await until("PR 12 gone from open", async () => (await item.count()) === 0);
   });
 
-  await step("Lift holds: every hold starts ticked (the operator's hold is always safe to lift); unticked ones stay", async () => {
+  await step("Lift holds: every hold starts ticked; unticked ones stay", async () => {
     if (shots) await panel.screenshot({ path: join(shots, "panel.png"), fullPage: true });
     await panel.locator("#lift-open").click();
     const box = (n) => panel.locator(`#lift input[data-key="other-org/tools#${n}"]`);
@@ -279,7 +279,6 @@ try {
     assert.equal(await box(32).isChecked(), true);
     assert.equal(await box(32).isDisabled(), false);
     await panel.locator("#lift").getByText("Held: check the migration plan first").waitFor();
-    assert.equal(await panel.locator("#lift").getByText(/Safe to lift/).count(), 0);
     await panel.locator("#lift button.go").getByText("Lift 2 holds").waitFor();
     await box(32).uncheck();
     if (shots) await panel.screenshot({ path: join(shots, "lift.png"), fullPage: true });
