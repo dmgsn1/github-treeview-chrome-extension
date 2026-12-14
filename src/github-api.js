@@ -1,5 +1,6 @@
-// GitHub reads. Everything takes a `fetch`-compatible function so tests can run
-// it against canned responses; nothing here writes to GitHub.
+// GitHub reads, and the operator's go-ahead (approveAndLift), the extension's
+// only writes. Everything takes a `fetch`-compatible function so tests can run
+// it against canned responses.
 
 import { holdReason, needsLine } from "./blocked.js";
 import { contextState } from "./repo-data.js";
@@ -76,7 +77,12 @@ export function client(fetchFn, token) {
     if (!res.ok) throw new GitHubError(`${httpProblem(res.status)} (${path})`, res.status);
     return true;
   }
-  return { gql, rest, del, forbidden };
+  async function post(path, body) {
+    const res = await fetchFn(`${API}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    if (!res.ok) throw new GitHubError(`${httpProblem(res.status)} (${path})`, res.status);
+    return res.json();
+  }
+  return { gql, rest, del, post, forbidden };
 }
 
 const splitRepo = (repo) => { const [owner, name] = repo.split("/"); return { owner, name }; };
@@ -175,7 +181,7 @@ async function search(api, query, fields, pageSize = 100) {
   return out;
 }
 
-const HELD_FIELDS = `... on PullRequest { number title url isDraft updatedAt repository { nameWithOwner }
+const HELD_FIELDS = `... on PullRequest { number title url isDraft updatedAt headRefOid author { login } repository { nameWithOwner }
   autoMergeRequest { enabledAt }
   closingIssuesReferences(first: 10) { nodes { number title url state repository { nameWithOwner } } }
   comments(last: 30) { nodes { body createdAt } } }`;
@@ -188,6 +194,7 @@ export async function fetchHeld(api, qualifiers) {
       out.push({
         key: `${n.repository.nameWithOwner.toLowerCase()}#${n.number}`,
         repo: n.repository.nameWithOwner, number: n.number, title: n.title, url: n.url, draft: !!n.isDraft,
+        head: n.headRefOid ?? null, author: n.author?.login ?? null,
         updatedAt: n.updatedAt ?? null, reason: holdReason(n.comments?.nodes),
         armed: !!n.autoMergeRequest,
         closes: (n.closingIssuesReferences?.nodes || [])
@@ -202,6 +209,64 @@ export async function fetchHeld(api, qualifiers) {
 /** Remove hold:operator from a PR — the operator's own lift, from the panel. False when it was already gone. */
 export async function liftHold(api, repo, number) {
   return api.del(`/repos/${repo}/issues/${Number(number)}/labels/${encodeURIComponent("hold:operator")}`);
+}
+
+const AWAITING_FIELDS = `... on PullRequest { number title url isDraft updatedAt headRefOid author { login } repository { nameWithOwner }
+  labels(first: 20) { nodes { name } }
+  latestReviews(first: 20) { nodes { state author { login } commit { oid } } } }`;
+
+/**
+ * Whether a PR still waits for `me` to approve it: not my own PR (GitHub does
+ * not let an author approve), and my latest review is not an approval of the
+ * current head. An approval of an older commit does not count: canon's admin
+ * approval reads only the head's.
+ */
+export function awaitsApproval(n, me) {
+  const who = (me || "").toLowerCase();
+  if ((n.author?.login || "").toLowerCase() === who) return false;
+  const mine = (n.latestReviews?.nodes || []).find((r) => (r?.author?.login || "").toLowerCase() === who);
+  return !(mine?.state === "APPROVED" && mine.commit?.oid && mine.commit.oid === n.headRefOid);
+}
+
+/**
+ * Open PRs waiting for my approval: a review requested from me, or labelled
+ * needs-review (README, "Conventions"). Held ones are left out: they are in
+ * Held for you, and Approve covers them there.
+ */
+export async function fetchAwaiting(api, qualifiers, me) {
+  const out = [];
+  for (const who of qualifiers) {
+    for (const q of [`is:open is:pr review-requested:@me ${who}`, `is:open is:pr label:"${REVIEW_LABEL}" ${who}`]) {
+      for (const n of await search(api, q, AWAITING_FIELDS)) {
+        const labels = (n.labels?.nodes || []).map((l) => l.name);
+        if (labels.includes(HELD_LABEL) || n.isDraft || !awaitsApproval(n, me)) continue;
+        const repo = n.repository.nameWithOwner;
+        out.push({ key: `${repo.toLowerCase()}#${n.number}`, repo, number: n.number, title: n.title, url: n.url,
+          head: n.headRefOid ?? null, author: n.author?.login ?? null, updatedAt: n.updatedAt ?? null, held: false });
+      }
+    }
+  }
+  return byRecent(dedupe(out));
+}
+
+/**
+ * The operator's go-ahead on one PR, as one act: approve it at the head the
+ * panel showed, then remove hold:operator if it is held. A PR of the
+ * operator's own cannot be approved; it gets a comment instead, so the lift
+ * still leaves a trace. The hold comes off only after the approval or comment
+ * landed. `step` is from goAheadPlan; `body` from goAheadBody.
+ * @returns words for the result line
+ */
+export async function approveAndLift(api, entry, step, body) {
+  const done = [];
+  if (step.approve) {
+    await api.post(`/repos/${entry.repo}/pulls/${Number(entry.number)}/reviews`, { event: "APPROVE", body, ...(entry.head ? { commit_id: entry.head } : {}) });
+    done.push("approved");
+  } else if (step.lift) {
+    await api.post(`/repos/${entry.repo}/issues/${Number(entry.number)}/comments`, { body });
+  }
+  if (step.lift) done.push((await liftHold(api, entry.repo, entry.number)) ? "hold lifted" : "hold was already lifted");
+  return done.join(", ");
 }
 
 // The search itself stays light: comments are what make it heavy, and an issue
@@ -227,6 +292,7 @@ export async function fetchBlocked(api, qualifiers) {
 
 export const BLOCKED_LABEL = "blocked:operator";
 export const HELD_LABEL = "hold:operator";
+export const REVIEW_LABEL = "needs-review";
 
 /** Most recently updated first; entries without a date last. */
 export const byRecent = (list) => [...list].sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));

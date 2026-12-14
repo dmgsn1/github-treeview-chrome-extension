@@ -1,13 +1,13 @@
 // Service worker: records visits, gathers new GitHub tabs into the main window,
-// and refreshes item states and the two operator lists from GitHub.
+// and refreshes item states and the operator lists from GitHub.
 
-import { client, discoverOwners, fetchBlocked, fetchHeld, fetchItemStates, fetchRepoData, missingPermissions, ownerQualifiers } from "./github-api.js";
+import { client, discoverOwners, fetchAwaiting, fetchBlocked, fetchHeld, fetchItemStates, fetchRepoData, missingPermissions, ownerQualifiers } from "./github-api.js";
 import { BUILD } from "./version.js";
 import { isItem, parseGitHubUrl } from "./github-url.js";
 import { applyStates, dismiss, recordVisit } from "./store.js";
 import { chooseMainWindow, findTabFor, groupColor, groupTitle, planNewTab } from "./tabs.js";
 
-export const DEFAULT_SETTINGS = { token: "", owners: "", gather: true, dedupe: true, group: true };
+export const DEFAULT_SETTINGS = { token: "", owners: "", machine: "", gather: true, dedupe: true, group: true };
 const FRESH_MS = 15_000;    // a tab counts as "just opened" this long
 const STARTUP_MS = 10_000;  // tabs restored at browser start are not "just opened"
 const REFRESH_MINUTES = 5;
@@ -211,17 +211,20 @@ async function doRefresh() {
   const quals = (await attempt("Owners", () => ownerQualifiers(api, owners))) ?? [];
   const held = await attempt("Held for you", () => fetchHeld(api, quals));
   const blocked = await attempt("Blocked on you", () => fetchBlocked(api, quals));
+  const me = found?.login ?? last?.me ?? null;
+  const awaiting = me ? await attempt("Awaiting your approval", () => fetchAwaiting(api, quals, me)) : undefined;
 
   const missing = missingPermissions(api.forbidden); // withheld check runs need nothing: they are worked around
   if (missing.length) {
     errors.push(`GitHub withheld some details: add ${missing.join(", ")} → Read-only to the token (Settings → Developer settings → Fine-grained tokens → this token → Edit). Until then PR checks show as unknown.`);
   }
-  const update = { repoData, refresh: { at: Date.now(), took: Date.now() - startedAt, errors, scope: quals, me: found?.login ?? last?.me ?? null } };
+  const update = { repoData, refresh: { at: Date.now(), took: Date.now() - startedAt, errors, scope: quals, me } };
   if (held) update.held = held;
+  if (awaiting) update.awaiting = awaiting;
   if (blocked) update.blocked = blocked;
   await local.set(update);
   await local.remove("waitingCache"); // from builds that scanned comments for "Waiting on the operator"
-  const n = (held?.length ?? 0) + (blocked?.length ?? 0);
+  const n = (held?.length ?? 0) + (blocked?.length ?? 0) + (awaiting?.length ?? 0);
   await chrome.action.setBadgeText({ text: n ? String(n) : "" });
   await chrome.action.setBadgeBackgroundColor({ color: "#bf3989" });
 }

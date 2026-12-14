@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contextState, filterEntries, issueLevels, issueShare, issueSummary, liftAdvice, moveRepo, orderRepos, prLevels, prShare, prSummary, repoLabel, repoSummary, searchUrl, topRecent } from "../src/repo-data.js";
+import { contextState, filterEntries, issueLevels, issueShare, issueSummary, goAheadBody, goAheadList, goAheadPlan, moveRepo, orderRepos, prLevels, prShare, prSummary, repoLabel, repoSummary, searchUrl, topRecent } from "../src/repo-data.js";
 
 const issue = (number, labels = []) => ({ number, labels });
 const pr = (number, { labels = [], contexts = [], queued = false, rollup = null, reviewers = [] } = {}) => ({ number, labels, contexts, queued, rollup, reviewers });
@@ -58,9 +58,27 @@ test("move: before another repo, or to the end", () => {
 
 // Planted violation: a hold:operator left unticked or locked by some reading of
 // its comment.
-test("lift advice: every held PR starts ticked; the only note is that lifting an unarmed PR merges nothing", () => {
-  assert.deepEqual(liftAdvice({ armed: true }), { tick: true, note: "" });
-  assert.deepEqual(liftAdvice({ armed: false }), { tick: true, note: "auto-merge not armed: lifting merges nothing" });
+test("go-ahead plan: every PR starts ticked; held ones are approved and lifted, awaiting ones approved, my own only lifted", () => {
+  const head = "0123456789abcdef0123456789abcdef01234567";
+  assert.deepEqual(goAheadPlan({ held: true, armed: true, author: "bot", head }, "me"),
+    { tick: true, approve: true, lift: true, note: "approve and lift the hold · at 0123456" });
+  assert.deepEqual(goAheadPlan({ held: false, author: "bot", head }, "me"),
+    { tick: true, approve: true, lift: false, note: "approve · at 0123456" });
+  assert.deepEqual(goAheadPlan({ held: true, armed: false, author: "Me" }, "me"),
+    { tick: true, approve: false, lift: true, note: "lift the hold (your own PR: GitHub does not let you approve it) · auto-merge not armed: lifting merges nothing" });
+});
+
+test("go-ahead list: held first, then awaiting PRs that are not also held", () => {
+  const list = goAheadList([{ key: "o/r#1" }], [{ key: "o/r#1" }, { key: "o/r#2" }]);
+  assert.deepEqual(list.map((e) => [e.key, e.held]), [["o/r#1", true], ["o/r#2", false]]);
+  assert.deepEqual(goAheadList(undefined, undefined), []);
+});
+
+// Issue #1: a lift must say it came through the extension, from whom and from which machine.
+test("go-ahead body: names the act, the extension, the token's owner and the machine", () => {
+  assert.equal(goAheadBody({ approve: true, lift: true }, "me", " desk "), "Approved, and hold:operator lifted, in GitHub Tree by @me on desk.");
+  assert.equal(goAheadBody({ approve: true, lift: false }, "me", "desk"), "Approved in GitHub Tree by @me on desk.");
+  assert.equal(goAheadBody({ approve: false, lift: true }, null, ""), "hold:operator lifted in GitHub Tree by @unknown on a computer not named in its settings.");
 });
 test("repo label: the owner can be hidden, except where two owners share a name", () => {
   const all = ["acme/gadgets", "acme/widgets", "fork/gadgets", "acme/tools"];
