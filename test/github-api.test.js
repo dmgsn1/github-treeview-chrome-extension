@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assertValidQuery } from "./support/github-schema.js";
 import { prShare } from "../src/repo-data.js";
-import { actionsVerdict, client, discoverOwners, forbiddenField, fetchBlocked, fetchHeld, fetchRepoData, liftHold, missingPermissions, fetchItemStates, GitHubError, issueStatesQuery, ownerQualifiers, parseIssueStates } from "../src/github-api.js";
+import { actionsVerdict, approveAndLift, awaitsApproval, client, fetchAwaiting, discoverOwners, forbiddenField, fetchBlocked, fetchHeld, fetchRepoData, liftHold, missingPermissions, fetchItemStates, GitHubError, issueStatesQuery, ownerQualifiers, parseIssueStates } from "../src/github-api.js";
 
 /** A fake fetch: `routes` maps a matcher over (url, body) to a JSON body, or { http, json } for an error status. */
 function fakeFetch(routes) {
@@ -133,7 +133,7 @@ test("held: reasons, closed references dropped, most recent first", async () => 
   const { api } = searchWorld({ "hold:operator": [heldPr(20, "2026-10-01T00:00:00Z"), heldPr(21, "2026-10-09T00:00:00Z")] });
   const held = await fetchHeld(api, ["user:me"]);
   assert.deepEqual(held.map((h) => h.number), [21, 20]);
-  assert.deepEqual(held[1], { key: "o/r#20", repo: "o/r", number: 20, title: "PR 20", url: "pr20", draft: false, updatedAt: "2026-10-01T00:00:00Z",
+  assert.deepEqual(held[1], { key: "o/r#20", repo: "o/r", number: 20, title: "PR 20", url: "pr20", draft: false, head: null, author: null, updatedAt: "2026-10-01T00:00:00Z",
     reason: "check the copy", armed: false, closes: [{ repo: "o/r", number: 7, title: "Seven", url: "u7" }] });
 });
 
@@ -336,4 +336,68 @@ test("actions verdict: an unfinished run is checking; only require-label red is 
   assert.equal(await actionsVerdict(world([{ id: 1, status: "completed", conclusion: "failure" }], [{ name: "gate / require-label", conclusion: "failure" }]), "o/r", "s"), "ready");
   assert.equal(await actionsVerdict(world([{ id: 1, status: "completed", conclusion: "failure" }], [{ name: "check", conclusion: "cancelled" }]), "o/r", "s"), "failed");
   assert.equal(await actionsVerdict(world([], []), "o/r", "s"), "ready");
+});
+
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
+const reviewOf = (login, state, oid) => ({ author: { login }, state, commit: { oid } });
+
+test("awaits approval: not my own PR, and not already approved by me at the head", () => {
+  const pr = (author, reviews = []) => ({ author: { login: author }, headRefOid: HEAD, latestReviews: { nodes: reviews } });
+  assert.equal(awaitsApproval(pr("bot"), "me"), true);
+  assert.equal(awaitsApproval(pr("Me"), "me"), false);
+  assert.equal(awaitsApproval(pr("bot", [reviewOf("me", "APPROVED", HEAD)]), "me"), false);
+  assert.equal(awaitsApproval(pr("bot", [reviewOf("me", "APPROVED", "old")]), "me"), true); // an older commit's approval does not count
+  assert.equal(awaitsApproval(pr("bot", [reviewOf("me", "CHANGES_REQUESTED", HEAD), reviewOf("x", "APPROVED", HEAD)]), "me"), true);
+});
+
+test("awaiting: review requested from me or needs-review, deduped; held, draft and approved PRs left out", async () => {
+  const node = (n, extra = {}) => ({ number: n, title: `T${n}`, url: `u${n}`, isDraft: false, updatedAt: `2026-10-0${n}T00:00:00Z`, headRefOid: HEAD,
+    author: { login: "bot" }, repository: { nameWithOwner: "o/r" }, labels: { nodes: [] }, latestReviews: { nodes: [] }, ...extra });
+  const queries = [];
+  const fetch = fakeFetch([[gqlHas("search("), (_u, b) => {
+    queries.push(b.variables.q);
+    const nodes = b.variables.q.includes("review-requested:@me")
+      ? [node(1), node(2, { labels: { nodes: [{ name: "hold:operator" }] } })]
+      : [node(1), node(3, { isDraft: true }), node(4, { latestReviews: { nodes: [reviewOf("me", "APPROVED", HEAD)] } }), node(5)];
+    return { data: { search: { pageInfo: { hasNextPage: false }, nodes } } };
+  }]]);
+  const out = await fetchAwaiting(client(fetch, "t"), ["org:o"], "me");
+  assert.deepEqual(queries, ["is:open is:pr review-requested:@me org:o", 'is:open is:pr label:"needs-review" org:o']);
+  assert.deepEqual(out.map((a) => [a.key, a.head, a.author, a.held]), [["o/r#5", HEAD, "bot", false], ["o/r#1", HEAD, "bot", false]]);
+});
+
+test("held: the head and author are read, for the approval", async () => {
+  const fetch = fakeFetch([[gqlHas("search("), () => ({ data: { search: { pageInfo: { hasNextPage: false }, nodes: [{
+    number: 3, title: "T", url: "u", isDraft: false, headRefOid: HEAD, author: { login: "bot" }, repository: { nameWithOwner: "o/r" },
+    closingIssuesReferences: { nodes: [] }, autoMergeRequest: null, comments: { nodes: [] } }] } } })]]);
+  const [h] = await fetchHeld(client(fetch, "t"), ["user:me"]);
+  assert.deepEqual([h.head, h.author], [HEAD, "bot"]);
+});
+
+// Planted violation: the hold removed while the approval failed, so a lift leaves no record.
+test("approve and lift: approves at the shown head, then lifts; a failed approval lifts nothing", async () => {
+  const calls = [];
+  const fetch = fakeFetch([
+    [(u) => u.endsWith("/pulls/8/reviews"), (u, b) => { calls.push(["review", b]); return {}; }],
+    [(u) => u.endsWith("/pulls/9/reviews"), () => ({ http: 422, json: {} })],
+    [(u) => u.includes("/labels/"), (u) => { calls.push(["lift", u]); return []; }],
+  ]);
+  const api = client(fetch, "t");
+  assert.equal(await approveAndLift(api, { repo: "o/r", number: 8, head: HEAD }, { approve: true, lift: true }, "B"), "approved, hold lifted");
+  assert.deepEqual(calls, [["review", { event: "APPROVE", body: "B", commit_id: HEAD }], ["lift", "https://api.github.com/repos/o/r/issues/8/labels/hold%3Aoperator"]]);
+  calls.length = 0;
+  await assert.rejects(approveAndLift(api, { repo: "o/r", number: 9, head: HEAD }, { approve: true, lift: true }, "B"), /HTTP 422/);
+  assert.deepEqual(calls, []);
+  assert.equal(await approveAndLift(api, { repo: "o/r", number: 8, head: HEAD }, { approve: true, lift: false }, "B"), "approved");
+  assert.deepEqual(calls.map((c) => c[0]), ["review"]);
+});
+
+test("approve and lift: my own PR gets a comment, then the lift", async () => {
+  const calls = [];
+  const fetch = fakeFetch([
+    [(u) => u.endsWith("/issues/8/comments"), (u, b) => { calls.push(["comment", b]); return {}; }],
+    [(u) => u.includes("/labels/"), () => { calls.push(["lift"]); return { http: 404, json: {} }; }],
+  ]);
+  assert.equal(await approveAndLift(client(fetch, "t"), { repo: "o/r", number: 8 }, { approve: false, lift: true }, "B"), "hold was already lifted");
+  assert.deepEqual(calls, [["comment", { body: "B" }], ["lift"]]);
 });

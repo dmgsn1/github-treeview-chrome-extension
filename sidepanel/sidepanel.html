@@ -33,15 +33,15 @@
         <li><b>Repository access</b>: All repositories.</li>
         <li><b>Permissions</b> → <b>Repository permissions</b>: <b>Actions</b>, <b>Commit statuses</b>, <b>Contents</b>
           and <b>Issues</b> → Read-only (statuses, contents and Actions are what the PR check states are read
-          from); <b>Pull requests</b> → Read and write if you want <b>Lift holds</b> (it removes the
-          <code>hold:operator</code> label), otherwise Read-only. <b>Metadata</b> is added automatically. There is no
+          from); <b>Pull requests</b> → Read and write if you want <b>Approve</b> (it approves the PR, removes
+          the <code>hold:operator</code> label, and on your own PR leaves a comment instead of the approval), otherwise Read-only. <b>Metadata</b> is added automatically. There is no
           Checks permission for these tokens; the panel works without it.</li>
         <li><b>Generate token</b>, copy it, paste it above and press Save.</li>
       </ol>
       <p class="hint">If the organisation requires approval for fine-grained tokens, the token sees nothing there until an
         organisation owner approves it (organisation → Settings → Personal access tokens → Pending requests).</p>
       <p><strong>Classic token</strong>: covers every owner at once; its <code>repo</code> scope allows writes everywhere.
-        The only write this extension makes is removing <code>hold:operator</code> when you lift holds.</p>
+        The only writes this extension makes are those of <b>Approve</b>, for the PRs you tick.</p>
       <ol>
         <li>Same path, then <b>Tokens (classic)</b> → <b>Generate new token (classic)</b>
           (<a href="https://github.com/settings/tokens/new?scopes=repo,read:org&amp;description=GitHub%20Tree" target="_blank" rel="noopener">open with the scopes ticked</a>).</li>
@@ -49,13 +49,18 @@
         <li>For an organisation with SAML single sign-on: next to the new token, <b>Configure SSO</b> → <b>Authorize</b>.</li>
       </ol>
     </details>
-    <label>Owners to scan for the two lists
+    <label>Owners to scan for the lists
       <input type="text" name="owners" spellcheck="false" placeholder="blank: everything the token can read">
     </label>
     <p class="hint">Leave blank to cover every owner the token can read: your account, your organisations, and anything
       already in the tree. Enterprise Cloud organisations count as ordinary organisations. GitHub Enterprise Server (a
       company's own GitHub host) is not supported.</p>
     <p class="scope" id="scope" hidden></p>
+    <label>This computer's name
+      <input type="text" name="machine" spellcheck="false" placeholder="e.g. work laptop">
+    </label>
+    <p class="hint">Named in the approval or comment <b>Approve</b> leaves on a PR, with your GitHub login. A browser
+      cannot read the computer's own name, so it is asked here.</p>
     <label class="check"><input type="checkbox" name="gather"> Move new GitHub tabs into the main window</label>
     <label class="check"><input type="checkbox" name="dedupe"> Switch to an already-open tab instead of opening a duplicate</label>
     <label class="check"><input type="checkbox" name="group"> Group new GitHub tabs by repository</label>
@@ -70,10 +75,14 @@
   <section id="held-section">
     <div class="section-head">
       <h2><button class="node" data-collapse="held"><span class="chev"></span>Held for you <span class="count" id="held-count"></span></button></h2>
-      <button class="head-action" id="lift-open" hidden>Lift holds…</button>
+      <button class="head-action" id="lift-open" hidden>Approve…</button>
     </div>
     <form class="lift" id="lift" hidden></form>
     <ul class="list" id="held"></ul>
+  </section>
+  <section id="awaiting-section">
+    <h2><button class="node" data-collapse="awaiting"><span class="chev"></span>Awaiting your approval <span class="count" id="awaiting-count"></span></button></h2>
+    <ul class="list" id="awaiting"></ul>
   </section>
   <section id="blocked-section">
     <h2><button class="node" data-collapse="blocked"><span class="chev"></span>Blocked on you <span class="count" id="blocked-count"></span></button></h2>

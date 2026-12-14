@@ -1,13 +1,13 @@
 // Side panel: renders the tree and the two operator lists from extension
 // storage, and asks the service worker to open, dismiss, refresh.
 
-import { client, discoverOwners, liftHold } from "../src/github-api.js";
+import { approveAndLift, client, discoverOwners, viewerLogin } from "../src/github-api.js";
 import { parseGitHubUrl } from "../src/github-url.js";
-import { filterEntries, issueLevels, issueSummary, liftAdvice, moveRepo, orderRepos, prLevels, prShare, prSummary, repoLabel, repoSummary, searchUrl, topRecent } from "../src/repo-data.js";
+import { filterEntries, goAheadBody, goAheadList, goAheadPlan, issueLevels, issueSummary, moveRepo, orderRepos, prLevels, prShare, prSummary, repoLabel, repoSummary, searchUrl, topRecent } from "../src/repo-data.js";
 import { tokenAdvice } from "../src/token-advice.js";
 import { BUILD, workerProblem } from "../src/version.js";
 
-const DEFAULTS = { token: "", owners: "", gather: true, dedupe: true, group: true, showOwner: true };
+const DEFAULTS = { token: "", owners: "", machine: "", gather: true, dedupe: true, group: true, showOwner: true };
 const FLAGS = ["gather", "dedupe", "group", "showOwner"];
 const $ = (id) => document.getElementById(id);
 const ANSWER_MS = 90_000;
@@ -342,8 +342,8 @@ function openSettings() {
 }
 
 async function render() {
-  const [{ items = {}, held, blocked, refresh, settings, repoData = {}, repoOrder }, { mainWindowId }, open] = await Promise.all([
-    chrome.storage.local.get(["items", "held", "blocked", "refresh", "settings", "repoData", "repoOrder"]),
+  const [{ items = {}, held, awaiting, blocked, refresh, settings, repoData = {}, repoOrder }, { mainWindowId }, open] = await Promise.all([
+    chrome.storage.local.get(["items", "held", "awaiting", "blocked", "refresh", "settings", "repoData", "repoOrder"]),
     chrome.storage.session.get("mainWindowId"),
     openKeys(),
   ]);
@@ -378,7 +378,11 @@ async function render() {
     kind: "pull", toneName: "held", title: h.title, meta: repoOf(h), reason: h.reason, open: open.has(h.key),
     onOpen: () => send({ type: "open", key: h.key, url: h.url }), onClose: closer(h.key), closeLabel: "Close its tab",
   }), `No open PR labelled hold:operator${where}.`, searchUrl("pullrequests", 'is:open is:pr label:"hold:operator"', scope ?? []));
-  $("lift-open").hidden = !held?.length;
+  renderList("awaiting", awaiting, (a) => row({
+    kind: "pull", toneName: "open", title: a.title, meta: repoOf(a), reason: a.author ? `by ${a.author}` : null, open: open.has(a.key),
+    onOpen: () => send({ type: "open", key: a.key, url: a.url }), onClose: closer(a.key), closeLabel: "Close its tab",
+  }), `No open PR waits for your approval${where}.`, searchUrl("pullrequests", "is:open is:pr review-requested:@me", scope ?? []));
+  $("lift-open").hidden = !held?.length && !awaiting?.length;
   renderList("blocked", blocked, (b) => row({
     kind: "issue", toneName: "open", title: b.title || repoOf(b), meta: repoOf(b), reason: b.needs ? `needs: ${b.needs}` : null, open: open.has(b.key),
     onOpen: () => send({ type: "open", key: b.key, url: b.url }), onClose: closer(b.key), closeLabel: "Close its tab",
@@ -419,43 +423,46 @@ function release() {
   heldSince = 0;
 }
 
-// ---- lift holds ----------------------------------------------------------
+// ---- approve: approve and lift holds in one act --------------------------
 
 async function openLift() {
-  const { held = [] } = await chrome.storage.local.get("held");
+  const { held = [], awaiting = [], refresh, settings } = await chrome.storage.local.get(["held", "awaiting", "refresh", "settings"]);
   const f = $("lift");
-  const boxes = held.map((h) => {
-    const a = liftAdvice(h);
-    return { h, a, box: el("input", { type: "checkbox", checked: a.tick, "data-key": h.key }) };
+  const me = refresh?.me ?? null;
+  const boxes = goAheadList(held, awaiting).map((h) => {
+    const step = goAheadPlan(h, me);
+    return { h, step, box: el("input", { type: "checkbox", checked: step.tick, "data-key": h.key }) };
   });
   const go = el("button", { type: "submit", class: "go" });
   const count = () => {
     const n = boxes.filter((b) => b.box.checked).length;
-    go.textContent = `Lift ${n} hold${n === 1 ? "" : "s"}`;
+    go.textContent = `Approve ${n} PR${n === 1 ? "" : "s"}`;
     go.disabled = n === 0;
   };
   f.replaceChildren(
-    el("p", {}, "Removing hold:operator lets an armed PR merge once its checks are green. Untick any you want to keep holding."),
-    ...boxes.map(({ h, a, box }) => el("label", {}, box,
+    el("p", {}, "Each ticked PR is approved and, if held, its hold:operator removed, so an armed PR merges once its checks are green. " +
+      `The approval names you and ${settings?.machine?.trim() ? `"${settings.machine.trim()}"` : "this computer (name it in settings)"}. Untick any you want to keep waiting.`),
+    ...boxes.map(({ h, step, box }) => el("label", {}, box,
       el("span", { class: "what" },
         el("b", {}, `${h.repo}#${h.number} ${h.title}`),
-        el("span", { class: "why" }, `Held: ${h.reason ?? "no Held comment"}`),
-        a.note ? el("span", { class: "flag" }, a.note) : null))),
+        el("span", { class: "why" }, h.held ? `Held: ${h.reason ?? "no Held comment"}` : `Awaiting your approval${h.author ? ` · by ${h.author}` : ""}`),
+        el("span", { class: "flag" }, step.note)))),
     el("div", { class: "row" }, go, el("button", { type: "button", onclick: closeLift }, "Cancel")),
     el("p", { class: "results" }));
   for (const b of boxes) b.box.addEventListener("change", count);
   count();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const chosen = boxes.filter((b) => b.box.checked).map((b) => b.h);
+    const chosen = boxes.filter((b) => b.box.checked);
     go.disabled = true;
-    go.textContent = "Lifting…";
-    const { settings } = await chrome.storage.local.get("settings");
+    go.textContent = "Approving…";
     const api = client(fetch.bind(globalThis), settings?.token || "");
     const lines = [];
-    for (const h of chosen) {
+    let login = me;
+    try { login ??= await viewerLogin(api); } catch { /* named as unknown in the body */ }
+    for (const { h, step } of chosen) {
       try {
-        lines.push(el("div", { class: "result good" }, `✓ ${h.repo}#${h.number}: ${(await liftHold(api, h.repo, h.number)) ? "lifted" : "was already lifted"}`));
+        lines.push(el("div", { class: "result good" }, `✓ ${h.repo}#${h.number}: ${await approveAndLift(api, h, step, goAheadBody(step, login, settings?.machine))}`));
       } catch (err) {
         lines.push(el("div", { class: "result bad" }, `✗ ${h.repo}#${h.number}: ${err.message || err}`));
       }
@@ -482,6 +489,7 @@ async function loadSettings() {
   const f = $("settings");
   f.token.value = s.token;
   f.owners.value = s.owners;
+  f.machine.value = s.machine;
   for (const k of FLAGS) f[k].checked = s[k];
 }
 
@@ -497,7 +505,7 @@ $("settings").addEventListener("submit", async (e) => {
   const f = e.target;
   const save = $("save");
   const settings = {
-    token: f.token.value.trim(), owners: f.owners.value.trim(),
+    token: f.token.value.trim(), owners: f.owners.value.trim(), machine: f.machine.value.trim(),
     ...Object.fromEntries(FLAGS.map((k) => [k, f[k].checked])),
   };
   save.disabled = true;
@@ -505,7 +513,7 @@ $("settings").addEventListener("submit", async (e) => {
   try {
     await chrome.storage.local.set({ settings });
     if (!settings.token) {
-      showCheck("Saved. Add a token to load the two lists.", "bad");
+      showCheck("Saved. Add a token to load the lists.", "bad");
       return;
     }
     save.textContent = "Checking token…";

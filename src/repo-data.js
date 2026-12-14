@@ -147,12 +147,38 @@ export function moveRepo(order, repo, before) {
 }
 
 /**
- * What the lift dialog shows for a held PR. hold:operator is the operator's
- * alone (a session reworking a PR holds it with hold:rework instead), so every
- * one starts ticked; the note only says what lifting will do.
+ * What the Approve dialog does for one PR, held or awaiting approval. Every
+ * one starts ticked: hold:operator is the operator's alone (a session
+ * reworking a PR holds it with hold:rework instead), and a PR awaiting
+ * approval is there because it was asked of the operator. A held PR is
+ * approved and its hold lifted; the operator's own PR cannot be approved, so
+ * it is only lifted. The note says what that will do.
  */
-export function liftAdvice(h) {
-  return { tick: true, note: h.armed === false ? "auto-merge not armed: lifting merges nothing" : "" };
+export function goAheadPlan(entry, me) {
+  const lift = entry.held !== false;
+  const own = !!me && (entry.author || "").toLowerCase() === me.toLowerCase();
+  const approve = !own;
+  const does = approve && lift ? "approve and lift the hold" : approve ? "approve" : "lift the hold (your own PR: GitHub does not let you approve it)";
+  const notes = [does];
+  if (approve && entry.head) notes.push(`at ${entry.head.slice(0, 7)}`);
+  if (lift && entry.armed === false) notes.push("auto-merge not armed: lifting merges nothing");
+  return { tick: true, approve, lift, note: notes.join(" · ") };
+}
+
+/** Held PRs, then the PRs awaiting approval that are not also held. */
+export function goAheadList(held, awaiting) {
+  const keys = new Set((held || []).map((h) => h.key));
+  return [...(held || []).map((h) => ({ ...h, held: true })), ...(awaiting || []).filter((a) => !keys.has(a.key)).map((a) => ({ ...a, held: false }))];
+}
+
+/**
+ * The review or comment that records the go-ahead: what was done, through
+ * this extension, by whom (the token's owner) and from which machine (as
+ * named in settings), so it can be told apart from other acts of the account.
+ */
+export function goAheadBody({ approve, lift }, login, machine) {
+  const what = approve && lift ? "Approved, and hold:operator lifted," : approve ? "Approved" : "hold:operator lifted";
+  return `${what} in GitHub Tree by @${login || "unknown"} on ${machine?.trim() || "a computer not named in its settings"}.`;
 }
 
 /**

@@ -18,6 +18,8 @@ export const invalidQueries = [];
 
 /** Every label removal the extension asked for, as "owner/name#N label". */
 export const lifted = [];
+/** Every review and comment the extension posted, as "owner/name#N kind" with its body. */
+export const posted = [];
 
 /** github.com pages: just a title shaped like GitHub's. */
 export function page(req, res) {
@@ -42,6 +44,11 @@ export function api(req, res) {
     if (label) {
       lifted.push(`${label[1]}#${label[2]} ${decodeURIComponent(label[3])}`);
       return send(200, []);
+    }
+    const write = req.method === "POST" && req.url.match(/^\/repos\/([^/]+\/[^/]+)\/(?:pulls|issues)\/(\d+)\/(reviews|comments)$/);
+    if (write) {
+      posted.push({ to: `${write[1]}#${write[2]} ${write[3]}`, ...JSON.parse(raw) });
+      return send(200, { id: posted.length });
     }
     if (req.url.startsWith("/user/repos")) return send(403, { message: "Resource not accessible by personal access token" });
     if (req.url !== "/graphql") return send(404, { message: "Not Found" });
@@ -107,11 +114,18 @@ function search(q) {
   if (q.includes("hold:operator") && q.includes("org:other-org")) {
     const held = (n, title, heldLine) => ({
       number: n, title, url: `https://github.com/other-org/tools/pull/${n}`, isDraft: false,
+      headRefOid: `${n}`.repeat(20), author: { login: n === 32 ? "me" : "session-bot" },
       repository: { nameWithOwner: "other-org/tools" }, autoMergeRequest: { enabledAt: "2026-10-01T00:00:00Z" },
       closingIssuesReferences: { nodes: [] },
       comments: { nodes: [{ body: `**Held:** ${heldLine}`, createdAt: "2026-10-01T00:00:00Z" }] },
     });
     return [held(31, "Rename the config loader", "waiting on the copy review"), held(32, "Rework in progress", "check the migration plan first")];
+  }
+  // acme/widgets#99 asks for the operator's review; it is found by both searches, and listed once.
+  if ((q.includes("review-requested:@me") || q.includes('label:"needs-review"')) && q.includes("org:acme")) {
+    return [{ number: 99, title: "Fake pull request 99", url: "https://github.com/acme/widgets/pull/99", isDraft: false,
+      updatedAt: "2026-10-03T00:00:00Z", headRefOid: "9".repeat(40), author: { login: "session-bot" },
+      repository: { nameWithOwner: "acme/widgets" }, labels: { nodes: [{ name: "needs-review" }] }, latestReviews: { nodes: [] } }];
   }
   // Six blocked:operator issues — one more than the panel shows — #7 the most recent.
   if (q.includes('label:"blocked:operator"') && q.includes("org:acme")) {

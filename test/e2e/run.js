@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { api, invalidQueries, lifted, page, TOKEN } from "./fake-github.js";
+import { api, invalidQueries, lifted, page, posted, TOKEN } from "./fake-github.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
@@ -271,20 +271,35 @@ try {
     await until("PR 12 gone from open", async () => (await item.count()) === 0);
   });
 
-  await step("Lift holds: every hold starts ticked; unticked ones stay", async () => {
+  await step("Awaiting your approval lists a PR whose review is asked of me, once", async () => {
+    await panel.locator("#awaiting").getByText("Fake pull request 99").waitFor();
+    assert.equal(await panel.locator("#awaiting .item").count(), 1);
+    assert.equal(await panel.locator("#awaiting-count").textContent(), "1");
+  });
+
+  await step("Approve: held and awaiting PRs start ticked; one click approves and lifts, naming me and this machine; unticked ones stay", async () => {
+    await panel.locator("#toggle-settings").click();
+    await panel.locator("input[name=machine]").fill("e2e box");
+    await panel.locator("#save").click();
+    await panel.locator("#check-result").getByText("Signed in as me").waitFor();
+    await panel.locator("#toggle-settings").click();
     if (shots) await panel.screenshot({ path: join(shots, "panel.png"), fullPage: true });
     await panel.locator("#lift-open").click();
-    const box = (n) => panel.locator(`#lift input[data-key="other-org/tools#${n}"]`);
-    assert.equal(await box(31).isChecked(), true);
-    assert.equal(await box(32).isChecked(), true);
-    assert.equal(await box(32).isDisabled(), false);
+    const box = (key) => panel.locator(`#lift input[data-key="${key}"]`);
+    for (const key of ["other-org/tools#31", "other-org/tools#32", "acme/widgets#99"]) assert.equal(await box(key).isChecked(), true, key);
     await panel.locator("#lift").getByText("Held: check the migration plan first").waitFor();
-    await panel.locator("#lift button.go").getByText("Lift 2 holds").waitFor();
-    await box(32).uncheck();
+    await panel.locator("#lift").getByText(/your own PR: GitHub does not let you approve it/).waitFor();
+    await panel.locator("#lift button.go").getByText("Approve 3 PRs").waitFor();
+    await box("acme/widgets#99").uncheck();
     if (shots) await panel.screenshot({ path: join(shots, "lift.png"), fullPage: true });
-    await panel.locator("#lift button.go").getByText("Lift 1 hold").click();
-    await panel.locator("#lift").getByText("✓ other-org/tools#31: lifted").waitFor();
-    assert.deepEqual(lifted, ["other-org/tools#31 hold:operator"]);
+    await panel.locator("#lift button.go").getByText("Approve 2 PRs").click();
+    await panel.locator("#lift").getByText("✓ other-org/tools#31: approved, hold lifted").waitFor();
+    await panel.locator("#lift").getByText("✓ other-org/tools#32: hold lifted").waitFor();
+    assert.deepEqual(lifted, ["other-org/tools#31 hold:operator", "other-org/tools#32 hold:operator"]);
+    assert.deepEqual(posted, [
+      { to: "other-org/tools#31 reviews", event: "APPROVE", commit_id: "31".repeat(20), body: "Approved, and hold:operator lifted, in GitHub Tree by @me on e2e box." },
+      { to: "other-org/tools#32 comments", body: "hold:operator lifted in GitHub Tree by @me on e2e box." },
+    ]);
   });
   await step("every GraphQL query the extension sent is valid against GitHub's schema", async () => {
     assert.deepEqual(invalidQueries, []);

@@ -21,9 +21,17 @@ A Chrome side panel that keeps the GitHub work you have in flight in one place:
   themselves.
 - **Actions**: the workflow runs and workflows you have visited.
 - **Held for you:** open PRs labelled `hold:operator`, each with the reason from its
-  latest `**Held:**` comment. **Lift holds…** lists them all ticked; untick any
-  you want to keep. Lifting removes the `hold:operator` label, and it is the
-  extension's only write to GitHub.
+  latest `**Held:**` comment.
+- **Awaiting your approval:** open PRs, not held, whose review is requested from
+  you or that are labelled `needs-review`, unless you already approved their
+  current commit. Your own PRs are left out (GitHub does not let you approve them).
+- **Approve…** lists the held PRs and those awaiting your approval, all ticked;
+  untick any you want to keep waiting. For each ticked PR it does one act: an
+  approving review of the commit the panel showed, then, for a held PR, removing
+  `hold:operator`. The hold comes off only once the approval is in. Your own held
+  PR cannot be approved, so it gets a comment and the lift. The review or comment
+  says it came from GitHub Tree, with your GitHub login and the computer's name
+  from settings. These are the extension's only writes to GitHub.
 - **Blocked on you:** open issues labelled `blocked:operator`, each with what it
   needs from you ([Conventions](#conventions)).
 - **One window for GitHub:** a GitHub link that opens in some other window (a link
@@ -48,7 +56,7 @@ takes it off the list.
    there walks through both kinds:
    - **Fine-grained**: resource owner = the organisation you work in, all
      repositories; *Actions*, *Commit statuses*, *Contents* and *Issues* read-only;
-     *Pull requests* read and write if you want **Lift holds** (read-only otherwise).
+     *Pull requests* read and write if you want **Approve** (read-only otherwise).
      Fine-grained tokens are not offered a *Checks* permission, so individual check
      runs stay hidden; the panel reads the PR's overall check state instead, and for
      a held PR asks the Actions jobs whether anything besides `require-label` failed.
@@ -68,9 +76,11 @@ takes it off the list.
    (up to 1,000), and anything already in the tree. Enterprise Cloud organisations
    are ordinary organisations here. GitHub Enterprise Server (a company's own
    GitHub host) is not supported. The panel always shows which owners the lists cover.
+6. Fill in **This computer's name**: **Approve** names it in what it leaves on a
+   PR. A browser cannot read the computer's name itself.
 
 The tree starts with the GitHub items already open in your tabs and fills as you
-browse. The two lists refresh every 5 minutes and when you press ↻.
+browse. The lists refresh every 5 minutes and when you press ↻.
 
 ## Updating
 
@@ -85,7 +95,7 @@ browse. The two lists refresh every 5 minutes and when you press ↻.
    the extension is reloaded. If you forget, the panel says so and offers
    **Reload the extension**.
 
-The settings form shows which build the panel is running ("Build 0.6.1").
+The settings form shows which build the panel is running ("Build 0.7.0").
 Restarting Chrome does not update an unpacked extension; only the two steps above
 do.
 
@@ -111,8 +121,8 @@ takes the existing tab to that comment.
 ## Conventions
 
 The panel follows a small set of labels and comment markers. Any repository can
-use them; the panel only reads them, apart from removing `hold:operator` when you
-lift a hold.
+use them; the panel only reads them, apart from what **Approve** does: an approving
+review, removing `hold:operator`, and on your own PR a comment.
 
 | On | Label or marker | Meaning |
 |---|---|---|
@@ -124,11 +134,12 @@ lift a hold.
 | Issue | `batch:<name>` | Claimed: the issue belongs to a batch of work. |
 | Issue | `parked` | Deliberately not now. |
 | Issue | `size:S`, `size:M`, `size:L`, `size:XL` | Size estimate. |
-| PR | `needs-review` | Waiting for the operator's review. |
+| PR | `needs-review` | Waiting for the operator's review. Listed under **Awaiting your approval**, as is a PR whose review is requested from the operator. |
+| PR review or comment | `… in GitHub Tree by @<login> on <computer>.` | Left by **Approve**: what it did (approved, lifted `hold:operator`), the token's owner and the computer named in settings. |
 | PR check | `require-label` | A check that stays red while the PR carries a hold label, so the merge waits. The panel does not count it as a failure on a held PR. |
 
 **Blocked on you** lists the open issues labelled `blocked:operator`, each with its
-latest `**Needs:**` line; an issue leaves the list when the label comes off. Both
+latest `**Needs:**` line; an issue leaves the list when the label comes off. The
 top lists show their five most recently updated entries. When there are more,
 **Show all N on GitHub** opens GitHub's search with the same filter, scoped to the
 owners the panel scans.
